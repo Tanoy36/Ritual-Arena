@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ritual Arena ⚔️ | Leaderboard Edition</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Syncopate:wght@400;700;900&family=Space+Grotesk:wght@300;500;700;900&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-matte: #030303;
+            --surface: #0a0a0c;
+            --neon-green: #ccff00;
+            --neon-purple: #9d00ff;
+            --text-main: #ffffff;
+            --border-glow: rgba(204, 255, 0, 0.2);
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body { 
+            background-color: var(--bg-matte); 
+            background-image: linear-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 1px), linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
+            background-size: 50px 50px;
+            color: var(--text-main); 
+            font-family: 'Space Grotesk', sans-serif; 
+            overflow: hidden; height: 100vh; width: 100vw;
+        }
+
+        /* --- AMBIENT GLOWS --- */
+        .ambient-orb { position: absolute; border-radius: 50%; filter: blur(120px); opacity: 0.15; z-index: 0; pointer-events: none; }
+        .orb-1 { width: 50vw; height: 50vw; background: var(--neon-green); top: -10vw; left: -10vw; min-width: 300px; min-height: 300px; }
+        .orb-2 { width: 60vw; height: 60vw; background: var(--neon-purple); bottom: -20vw; right: -10vw; min-width: 400px; min-height: 400px; }
+
+        /* --- HARDWARE ACCELERATION & FX --- */
+        .fast-render { will-change: transform, opacity; transform: translateZ(0); }
+        #canvas-fx { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; }
+        
+        .screen { display: none; width: 100%; height: 100%; flex-direction: column; align-items: center; justify-content: center; position: absolute; z-index: 10; padding: 20px; }
+        .active { display: flex; animation: fadeIn 0.4s ease-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+        /* --- LEADERBOARD UI --- */
+        .top-nav { position: absolute; top: 30px; right: 30px; z-index: 50; }
+        .btn-icon { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); color: #fff; padding: 12px 20px; border-radius: 30px; cursor: pointer; font-family: 'Syncopate'; font-size: 0.8rem; font-weight: 700; transition: 0.3s; backdrop-filter: blur(10px); display: flex; gap: 10px; align-items: center; }
+        .btn-icon:hover { border-color: var(--neon-green); color: var(--neon-green); box-shadow: 0 0 20px var(--border-glow); }
+
+        #leaderboard-modal {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); z-index: 100;
+            display: none; justify-content: center; align-items: center; backdrop-filter: blur(15px); opacity: 0; transition: opacity 0.3s;
+        }
+        .lb-panel {
+            background: var(--surface); border: 1px solid var(--neon-green); width: 100%; max-width: 450px;
+            border-radius: 20px; padding: 30px; box-shadow: 0 20px 50px rgba(0,0,0,0.8), inset 0 0 50px rgba(204,255,0,0.05);
+            transform: scale(0.95); transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        .lb-header { font-family: 'Syncopate'; font-size: 1.5rem; color: var(--neon-green); margin-bottom: 20px; text-align: center; letter-spacing: 2px;}
+        .lb-list { list-style: none; max-height: 300px; overflow-y: auto; padding-right: 10px; margin-bottom: 20px; }
+        .lb-list::-webkit-scrollbar { width: 5px; } .lb-list::-webkit-scrollbar-thumb { background: var(--neon-green); border-radius: 5px; }
+        .lb-item { display: flex; justify-content: space-between; align-items: center; padding: 12px; border-bottom: 1px solid rgba(255,255,255,0.05); font-size: 1rem; }
+        .lb-item .rank-1 { color: var(--neon-green); font-weight: 900; font-size: 1.2rem; }
+        .lb-item .rank-2 { color: #d3d3d3; font-weight: 700; }
+        .lb-item .rank-3 { color: #cd7f32; font-weight: 700; }
+        .btn-close { width: 100%; background: transparent; border: 1px solid #444; color: #fff; padding: 15px; border-radius: 8px; cursor: pointer; font-family: 'Space Grotesk'; transition: 0.2s;}
+        .btn-close:hover { background: #222; }
+
+        /* --- SETUP UI --- */
+        .header-title { font-family: 'Syncopate'; font-size: clamp(1.8rem, 4vw, 3rem); letter-spacing: 5px; margin-bottom: 40px; text-transform: uppercase; text-align: center; }
+        .setup-grid { display: flex; gap: 30px; margin-bottom: 40px; flex-wrap: wrap; justify-content: center; width: 100%; }
+        
+        .player-card {
+            background: linear-gradient(180deg, rgba(255,255,255,0.03), transparent); border: 1px solid rgba(255,255,255,0.05);
+            padding: 30px; border-radius: 16px; width: 100%; max-width: 320px; display: flex; flex-direction: column; align-items: center;
+            backdrop-filter: blur(20px); box-shadow: inset 0 1px 0 rgba(255,255,255,0.1), 0 20px 40px rgba(0,0,0,0.5); transition: all 0.3s ease;
+        }
+        .player-card:focus-within { border-color: var(--neon-green); box-shadow: 0 0 30px var(--border-glow); transform: translateY(-5px); }
+
+        .avatar-wrapper { position: relative; width: 120px; height: 120px; margin-bottom: 20px; }
+        .pfp-img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; border: 2px solid rgba(255,255,255,0.1); background: #111; transition: opacity 0.3s ease; }
+        .loading-ring { position: absolute; top: -10px; left: -10px; right: -10px; bottom: -10px; border-radius: 50%; border: 2px dashed var(--neon-green); animation: spin 4s linear infinite; display: none; opacity: 0.5; }
+        
+        input { width: 100%; background: transparent; border: none; border-bottom: 1px solid rgba(255,255,255,0.2); color: #fff; text-align: center; font-family: 'Space Grotesk'; font-size: 1.1rem; font-weight: 500; padding: 10px; outline: none; transition: 0.3s; }
+        input:focus { border-color: var(--neon-green); }
+
+        .btn-execute { background: #fff; color: #000; font-family: 'Syncopate'; font-weight: 700; font-size: clamp(0.9rem, 2vw, 1.1rem); padding: 20px 0; width: 100%; max-width: 400px; border: none; border-radius: 4px; cursor: pointer; transition: 0.3s; }
+        .btn-execute:hover:not(:disabled) { background: var(--neon-green); transform: scale(1.05); box-shadow: 0 0 30px rgba(204, 255, 0, 0.3); }
+        .btn-execute:disabled { background: #222; color: #555; cursor: not-allowed; }
+
+        /* --- BATTLE ARENA --- */
+        .hud-text { position: absolute; top: 10%; font-family: 'Syncopate'; font-size: clamp(0.8rem, 3vw, 1.2rem); letter-spacing: 5px; color: var(--neon-green); text-align: center; width: 100%; padding: 0 20px;}
+        .combatant { position: absolute; top: 50%; width: clamp(100px, 20vw, 180px); height: clamp(100px, 20vw, 180px); transform: translateY(-50%); display: flex; flex-direction: column; align-items: center; z-index: 10; }
+        .combatant img { width: 100%; height: 100%; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 50px rgba(255,255,255,0.1); object-fit: cover; }
+        .combatant-name { margin-top: 15px; font-weight: 700; font-size: clamp(0.7rem, 1.5vw, 1rem); letter-spacing: 1px; background: #000; padding: 5px 12px; border-radius: 20px; border: 1px solid rgba(255,255,255,0.1); }
+        #fighter1 { left: 10vw; } #fighter2 { right: 10vw; }
+
+        .flash-overlay { position: fixed; top:0; left:0; width:100%; height:100%; background:#fff; z-index: 999; opacity: 0; pointer-events: none; }
+        svg.lightning { position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 6; pointer-events: none; opacity: 0; filter: drop-shadow(0 0 10px var(--neon-green)); }
+
+        /* --- RESULT CARD --- */
+        #export-frame {
+            background: var(--surface); padding: clamp(20px, 5vw, 40px); border-radius: 20px; width: 100%; max-width: 480px;
+            text-align: center; position: relative; border: 1px solid rgba(255,255,255,0.08);
+            box-shadow: inset 0 0 80px rgba(0,0,0,0.8), 0 30px 60px rgba(0,0,0,0.9); margin-bottom: 20px; overflow: hidden;
+        }
+        
+        .export-glow { position: absolute; top: -50%; left: -50%; width: 200%; height: 200%; background: radial-gradient(circle at center, rgba(204,255,0,0.05) 0%, transparent 50%); pointer-events: none; z-index: 1; }
+        
+        /* Fixed Explicit Watermark */
+        .card-watermark {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            font-size: 140px; font-family: 'Space Grotesk', sans-serif; font-weight: 900;
+            color: rgba(204, 255, 0, 0.08); pointer-events: none; z-index: 0; white-space: nowrap;
+        }
+
+        .card-content { position: relative; z-index: 2; }
+        
+        .card-badge { display: inline-block; border: 1px solid var(--neon-green); color: var(--neon-green); padding: 5px 12px; font-size: 0.7rem; letter-spacing: 2px; border-radius: 30px; margin-bottom: 20px; font-weight: 700;}
+        .card-winner-img { width: clamp(100px, 25vw, 150px); height: clamp(100px, 25vw, 150px); border-radius: 50%; border: 4px solid #fff; object-fit: cover; margin-bottom: 15px; box-shadow: 0 0 40px rgba(255,255,255,0.1); }
+        .card-winner-name { font-family: 'Syncopate'; font-size: clamp(1.2rem, 4vw, 1.8rem); margin-bottom: 10px; word-break: break-all; }
+        
+        .final-ritualizer { font-size: clamp(0.7rem, 2vw, 0.9rem); font-weight: 700; color: #000; background: var(--neon-green); padding: 6px 15px; border-radius: 4px; display: inline-block; margin-bottom: 20px; letter-spacing: 2px; }
+        
+        .loser-container { background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.05); border-radius: 12px; padding: 15px; }
+        .card-loser { display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 8px;}
+        .card-loser img { width: 35px; height: 35px; border-radius: 50%; filter: grayscale(1); border: 1px solid #444; }
+        .card-loser span { font-size: clamp(0.7rem, 2vw, 0.9rem); letter-spacing: 1px; color: #aaa; }
+        .card-loser .lose-name { color: #fff; font-weight: 700; text-decoration: line-through; }
+        
+        .fatality-text { font-family: 'Space Grotesk'; font-size: clamp(0.7rem, 2vw, 0.85rem); color: var(--neon-green); font-style: italic; font-weight: 500; letter-spacing: 1px; line-height: 1.4; text-shadow: 0 0 10px rgba(204,255,0,0.2);}
+        
+        .action-buttons { display: flex; flex-direction: column; gap: 15px; width: 100%; max-width: 400px; }
+        @media (min-width: 600px) { .action-buttons { flex-direction: row; } }
+    </style>
+</head>
+<body>
+
+    <div class="top-nav" id="nav-btn">
+        <button class="btn-icon" onclick="toggleLB(true)">🏆 LEADERBOARD</button>
+    </div>
+
+    <div id="leaderboard-modal">
+        <div class="lb-panel" id="lb-panel">
+            <h2 class="lb-header">TOP RITUALISTS</h2>
+            <ul class="lb-list" id="lb-list-content">
+                </ul>
+            <button class="btn-close" onclick="toggleLB(false)">CLOSE SYSTEM</button>
+        </div>
+    </div>
+
+    <div class="ambient-orb orb-1"></div>
+    <div class="ambient-orb orb-2"></div>
+    <canvas id="canvas-fx"></canvas>
+    <div class="flash-overlay" id="screen-flash"></div>
+    
+    <svg class="lightning" id="lightning-fx" viewBox="0 0 1000 1000" preserveAspectRatio="none">
+        <path id="bolt-1" d="" stroke="#ccff00" stroke-width="6" fill="none" />
+        <path id="bolt-2" d="" stroke="#ffffff" stroke-width="2" fill="none" />
+    </svg>
+
+    <div id="ui-setup" class="screen active">
+        <h1 class="header-title">RITUAL ARENA</h1>
+        <div class="setup-grid">
+            <div class="player-card">
+                <div class="avatar-wrapper">
+                    <div class="loading-ring" id="ring-1"></div>
+                    <img id="pfp-1" class="pfp-img" src="https://api.dicebear.com/7.x/shapes/svg?seed=P1">
+                </div>
+                <input type="text" id="input-1" placeholder="Enter X Handle" autocomplete="off">
+            </div>
+            
+            <div class="player-card">
+                <div class="avatar-wrapper">
+                    <div class="loading-ring" id="ring-2"></div>
+                    <img id="pfp-2" class="pfp-img" src="https://api.dicebear.com/7.x/shapes/svg?seed=P2">
+                </div>
+                <input type="text" id="input-2" placeholder="Enter X Handle" autocomplete="off">
+            </div>
+        </div>
+        <button id="btn-start" class="btn-execute" disabled onclick="initializeCombat()">INITIALIZE BATTLE</button>
+    </div>
+
+    <div id="ui-arena" class="screen">
+        <div class="hud-text" id="hud-log">AWAITING SEQUENCE...</div>
+        <div id="fighter1" class="combatant fast-render"><img id="battle-img-1" src=""><div class="combatant-name" id="battle-name-1">@USER1</div></div>
+        <div id="fighter2" class="combatant fast-render"><img id="battle-img-2" src=""><div class="combatant-name" id="battle-name-2">@USER2</div></div>
+    </div>
+
+    <div id="ui-result" class="screen">
+        <div id="export-frame">
+            <div class="card-watermark">(❖,❖)</div>
+            <div class="export-glow"></div>
+            
+            <div class="card-content">
+                <div class="card-badge">BATTLE LOG VERIFIED</div>
+                <div><img id="export-win-img" class="card-winner-img" src=""></div>
+                <div class="card-winner-name" id="export-win-name">@WINNER</div>
+                <div class="final-ritualizer">FINAL RITUALIZER</div>
+                
+                <div class="loser-container">
+                    <div class="card-loser">
+                        <span>DEFEATED</span>
+                        <img id="export-lose-img" src="">
+                        <span class="lose-name" id="export-lose-name">@LOSER</span>
+                    </div>
+                    <div class="fatality-text" id="export-fatality">...</div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="action-buttons">
+            <button class="btn-execute" onclick="downloadExport()">SAVE RECORD</button>
+            <button class="btn-execute" style="background:transparent; border:1px solid #444; color:#fff;" onclick="location.reload()">RESET SYSTEM</button>
+        </div>
+    </div>
+
+    <script>
+        // --- REAL-TIME LEADERBOARD SYSTEM (Local Storage) ---
+        let leaderboardDB = JSON.parse(localStorage.getItem('ritual_leaderboard')) || {
+            "Satoshi": 99, "Vitalik": 42, "RiftWalker": 13 // Mock genesis data
+        };
+
+        function toggleLB(show) {
+            const modal = document.getElementById('leaderboard-modal');
+            const panel = document.getElementById('lb-panel');
+            if (show) {
+                renderLB();
+                modal.style.display = 'flex';
+                setTimeout(() => { modal.style.opacity = '1'; panel.style.transform = 'scale(1)'; }, 10);
+            } else {
+                modal.style.opacity = '0'; panel.style.transform = 'scale(0.95)';
+                setTimeout(() => { modal.style.display = 'none'; }, 300);
+            }
+        }
+
+        function renderLB() {
+            const list = document.getElementById('lb-list-content');
+            list.innerHTML = '';
+            
+            // Sort by wins
+            const sortedArray = Object.entries(leaderboardDB).sort((a, b) => b[1] - a[1]);
+            
+            sortedArray.forEach(([name, wins], index) => {
+                let rankClass = index === 0 ? 'rank-1' : (index === 1 ? 'rank-2' : (index === 2 ? 'rank-3' : ''));
+                let medal = index === 0 ? '👑' : `#${index + 1}`;
+                list.innerHTML += `
+                    <li class="lb-item">
+                        <span class="${rankClass}">${medal} @${name.toUpperCase()}</span>
+                        <span style="color:var(--neon-green)">${wins} WINS</span>
+                    </li>
+                `;
+            });
+        }
+
+        function registerWin(username) {
+            let cleanName = username.replace('@','');
+            leaderboardDB[cleanName] = (leaderboardDB[cleanName] || 0) + 1;
+            localStorage.setItem('ritual_leaderboard', JSON.stringify(leaderboardDB));
+        }
+
+        // --- FATALITIES ---
+        const fatalities = [
+            "...by yeeting them straight into the sun ☀️",
+            "...by throwing them to the literal moon 🚀",
+            "...by rug-pulling their entire existence 📉",
+            "...by banishing them to the shadow realm 🌑",
+            "...by liquidating their soul on-chain ⛓️",
+            "...by dropping a massive green candle on their head 📈",
+            "...by snapping them out of the server ⚡"
+        ];
+
+        // --- BACKGROUND FX ---
+        const canvas = document.getElementById('canvas-fx'); const ctx = canvas.getContext('2d');
+        let sparks = [], ambientParticles = [], ambientLightnings = [];
+        window.addEventListener('resize', resize); function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; } resize();
+
+        class AmbientParticle {
+            constructor() { this.reset(true); }
+            reset(randomY) { this.x = Math.random() * canvas.width; this.y = randomY ? Math.random() * canvas.height : canvas.height + 10; this.size = Math.random() * 1.5 + 0.5; this.vy = -(Math.random() * 0.8 + 0.2); this.alpha = Math.random() * 0.5 + 0.1; }
+            draw() { this.y += this.vy; if (this.y < -10) this.reset(false); ctx.globalAlpha = this.alpha; ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(this.x, this.y, this.size, 0, Math.PI*2); ctx.fill(); }
+        }
+        for(let i=0; i<40; i++) ambientParticles.push(new AmbientParticle());
+
+        class AmbientLightning {
+            constructor() {
+                this.x = Math.random() * canvas.width; this.segments = []; let currX = this.x; let currY = 0;
+                while(currY < canvas.height) { let nX = currX + (Math.random() - 0.5) * 150; let nY = currY + Math.random() * 100 + 30; this.segments.push({x: nX, y: nY}); currX = nX; currY = nY; }
+                this.life = 1; this.decay = Math.random() * 0.05 + 0.03; this.color = Math.random() > 0.5 ? '204, 255, 0' : '157, 0, 255';
+            }
+            draw() {
+                this.life -= this.decay; if(this.life <= 0) return;
+                ctx.globalAlpha = this.life * 0.2; ctx.strokeStyle = `rgb(${this.color})`; ctx.lineWidth = 1;
+                ctx.beginPath(); ctx.moveTo(this.x, 0); for(let seg of this.segments) ctx.lineTo(seg.x, seg.y); ctx.stroke();
+            }
+        }
+
+        class Spark {
+            constructor(x, y, power) {
+                this.x = x; this.y = y; const angle = Math.random() * Math.PI * 2; const speed = (Math.random() * 20 + 10) * power;
+                this.vx = Math.cos(angle) * speed; this.vy = Math.sin(angle) * speed; this.life = 1; this.decay = Math.random() * 0.04 + 0.02; this.size = Math.random() * 3 + 1;
+            }
+            draw() { this.x += this.vx; this.y += this.vy; this.life -= this.decay; ctx.globalAlpha = Math.max(0, this.life); ctx.fillStyle = Math.random() > 0.5 ? '#ccff00' : '#ffffff'; ctx.fillRect(this.x, this.y, this.size, this.size); }
+        }
+        function spawnBlast(x, y, intensity = 1) { for(let i=0; i<50 * intensity; i++) sparks.push(new Spark(x, y, intensity)); }
+
+        function runCanvasLoop() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ambientParticles.forEach(p => p.draw());
+            if(Math.random() < 0.015) ambientLightnings.push(new AmbientLightning());
+            ambientLightnings = ambientLightnings.filter(l => l.life > 0); ambientLightnings.forEach(l => l.draw());
+            sparks = sparks.filter(p => p.life > 0); sparks.forEach(p => p.draw());
+            requestAnimationFrame(runCanvasLoop);
+        } runCanvasLoop();
+
+        // --- PFP LOADER ---
+        let typingTimers = { 1: null, 2: null };
+        function handlePFPInput(id) {
+            const inputVal = document.getElementById(`input-${id}`).value.trim().replace('@', '');
+            const imgEl = document.getElementById(`pfp-${id}`); const ringEl = document.getElementById(`ring-${id}`);
+            clearTimeout(typingTimers[id]);
+            document.getElementById('btn-start').disabled = !(document.getElementById('input-1').value.trim() && document.getElementById('input-2').value.trim());
+
+            if (!inputVal) { imgEl.src = `https://api.dicebear.com/7.x/shapes/svg?seed=P${id}`; ringEl.style.display = 'none'; imgEl.style.opacity = '1'; return; }
+            ringEl.style.display = 'block'; imgEl.style.opacity = '0.4';
+            typingTimers[id] = setTimeout(() => {
+                const loaderObj = new Image(); loaderObj.src = `https://unavatar.io/twitter/${inputVal}?fallback=https://api.dicebear.com/7.x/identicon/svg?seed=${inputVal}`;
+                loaderObj.onload = () => { imgEl.src = loaderObj.src; imgEl.style.opacity = '1'; ringEl.style.display = 'none'; };
+                loaderObj.onerror = () => { imgEl.src = `https://api.dicebear.com/7.x/identicon/svg?seed=${inputVal}`; imgEl.style.opacity = '1'; ringEl.style.display = 'none'; };
+            }, 600);
+        }
+        document.getElementById('input-1').addEventListener('input', () => handlePFPInput(1)); document.getElementById('input-2').addEventListener('input', () => handlePFPInput(2));
+
+        // --- CHOREOGRAPHY ---
+        function triggerClashFX(xOffset) {
+            const cX = window.innerWidth / 2 + xOffset; const cY = window.innerHeight / 2; spawnBlast(cX, cY, 1.2);
+            gsap.fromTo("body", { x: () => (Math.random()-0.5)*20, y: () => (Math.random()-0.5)*20 }, { x: 0, y: 0, duration: 0.3, ease: "rough", clearProps: "all" });
+            gsap.to("#screen-flash", { opacity: 0.3, duration: 0.05, yoyo: true, repeat: 1 });
+            const svg = document.getElementById('lightning-fx'); const b1 = document.getElementById('bolt-1'); const b2 = document.getElementById('bolt-2');
+            let pth1 = `M ${cX} 0 `, pth2 = `M ${cX} 0 `;
+            for(let i=1; i<=5; i++) { pth1 += `L ${cX + (Math.random()-0.5)*150} ${i*(window.innerHeight/5)} `; pth2 += `L ${cX + (Math.random()-0.5)*80} ${i*(window.innerHeight/5)} `; }
+            b1.setAttribute('d', pth1); b2.setAttribute('d', pth2);
+            gsap.to(svg, { opacity: 1, duration: 0.05, yoyo: true, repeat: 3, onComplete: () => svg.style.opacity = 0 });
+        }
+
+        function initializeCombat() {
+            document.getElementById('nav-btn').style.display = 'none'; // Hide LB button during combat
+            const u1 = document.getElementById('input-1').value; const u2 = document.getElementById('input-2').value;
+            document.getElementById('ui-setup').classList.remove('active'); document.getElementById('ui-arena').classList.add('active');
+            document.getElementById('battle-img-1').src = document.getElementById('pfp-1').src; document.getElementById('battle-img-2').src = document.getElementById('pfp-2').src;
+            document.getElementById('battle-name-1').innerText = `@${u1}`; document.getElementById('battle-name-2').innerText = `@${u2}`;
+
+            const tl = gsap.timeline(); const hud = document.getElementById('hud-log');
+            const dist = window.innerWidth > 768 ? window.innerWidth * 0.3 : window.innerWidth * 0.22; 
+
+            tl.to(hud, { text: "CALIBRATING PROTOCOL", duration: 1 })
+              .to("#fighter1", { x: dist - 80, duration: 2.5, ease: "sine.inOut" }, 0.5)
+              .to("#fighter2", { x: -(dist - 80), duration: 2.5, ease: "sine.inOut" }, 0.5)
+              .to(hud, { text: `WARNING: @${u2} INITIATED STRIKE`, duration: 0.2 }, 3.5)
+              .to("#fighter2", { x: -(dist - 10), duration: 0.15, ease: "power4.in" }, 3.8)
+              .add(() => { triggerClashFX(-40); hud.innerText = "IMPACT REGISTERED."; }, 3.95)
+              .to("#fighter1", { x: dist - 150, duration: 0.2, ease: "expo.out" }, 3.95) 
+              .to("#fighter2", { x: -(dist - 80), duration: 0.6, ease: "back.out(1.2)" }, 4.15)
+              .to(hud, { text: `COUNTER-PROTOCOL: @${u1}`, duration: 0.2 }, 5.5)
+              .to("#fighter1", { x: dist - 10, duration: 0.15, ease: "power4.in" }, 5.8)
+              .add(() => { triggerClashFX(40); hud.innerText = "CRITICAL COUNTER."; }, 5.95)
+              .to("#fighter2", { x: -(dist - 150), duration: 0.2, ease: "expo.out" }, 5.95)
+              .to("#fighter1", { x: dist - 80, duration: 0.6, ease: "back.out(1.2)" }, 6.15)
+              .to(hud, { text: "INITIATING FINAL CLASH", scale: 1.2, color: "#fff", duration: 0.5 }, 7.5)
+              .to("#fighter1, #fighter2", { scale: 1.2, duration: 1 }, 7.5)
+              .to("#fighter1", { x: dist + 20, duration: 0.2, ease: "expo.in" }, 8.5)
+              .to("#fighter2", { x: -(dist + 20), duration: 0.2, ease: "expo.in" }, 8.5)
+              .add(() => { spawnBlast(window.innerWidth/2, window.innerHeight/2, 5); triggerClashFX(0); gsap.to("#screen-flash", { opacity: 1, duration: 0.1 }); }, 8.7)
+              .add(() => {
+                  const winner = Math.random() > 0.5 ? u1 : u2; const loser = winner === u1 ? u2 : u1;
+                  registerWin(winner); // Trigger leaderboard database logic
+                  displayFinalResult(winner, loser);
+              }, 9.5);
+        }
+
+        // --- RESULT ---
+        function displayFinalResult(winName, loseName) {
+            document.getElementById('ui-arena').classList.remove('active'); document.getElementById('ui-result').classList.add('active');
+            document.getElementById('export-win-name').innerText = `@${winName.toUpperCase()}`;
+            document.getElementById('export-lose-name').innerText = `@${loseName}`;
+            document.getElementById('export-fatality').innerText = fatalities[Math.floor(Math.random() * fatalities.length)].toUpperCase();
+            
+            const isP1 = (winName === document.getElementById('input-1').value);
+            document.getElementById('export-win-img').src = isP1 ? document.getElementById('pfp-1').src : document.getElementById('pfp-2').src;
+            document.getElementById('export-lose-img').src = isP1 ? document.getElementById('pfp-2').src : document.getElementById('pfp-1').src;
+
+            gsap.to("#screen-flash", { opacity: 0, duration: 1.5, ease: "power2.out" });
+            gsap.from("#export-frame", { y: 50, opacity: 0, scale: 0.95, duration: 1, ease: "back.out(1.1)", delay: 0.2 });
+            setTimeout(() => { document.getElementById('nav-btn').style.display = 'block'; }, 1000); // bring LB button back
+        }
+
+        function downloadExport() {
+            html2canvas(document.querySelector("#export-frame"), { backgroundColor: '#0a0a0c', scale: 2, logging: false }).then(canvas => {
+                const link = document.createElement('a'); link.download = 'Ritual_Arena_Record.png'; link.href = canvas.toDataURL('image/png'); link.click();
+            });
+        }
+    </script>
+</body>
+</html>
